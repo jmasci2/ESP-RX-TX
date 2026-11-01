@@ -44,6 +44,7 @@ bool externalI2cReady = false;
 uint8_t *lvBuffer = nullptr;
 uint16_t lvBufferLines = 0;
 lv_obj_t *linkLabel, *keyLabel, *analogLabel[4], *analogBar[4];
+lv_obj_t *buttonIndicators[6], *buttonIndicatorLabels[6];
 lv_obj_t *motorLabel, *batteryLabel, *bankLabel;
 lv_obj_t *trackButtonLabels[16];
 uint32_t lastFeedbackAt = 0;
@@ -295,6 +296,21 @@ void createDashboard() {
     lv_obj_set_size(analogBar[i], 230, 24);
     lv_obj_set_pos(analogBar[i], 120, y + 3);
   }
+  for (uint8_t i = 0; i < 6; ++i) {
+    buttonIndicators[i] = lv_obj_create(root);
+    lv_obj_set_size(buttonIndicators[i], 48, 28);
+    lv_obj_set_pos(buttonIndicators[i], 24 + i * 54, 306);
+    lv_obj_set_style_radius(buttonIndicators[i], 6, 0);
+    lv_obj_set_style_bg_color(buttonIndicators[i], lv_color_hex(0x24445A), 0);
+    lv_obj_set_style_border_width(buttonIndicators[i], 1, 0);
+    lv_obj_set_style_border_color(buttonIndicators[i], lv_color_hex(0x456273), 0);
+    buttonIndicatorLabels[i] = lv_label_create(buttonIndicators[i]);
+    lv_label_set_text_fmt(buttonIndicatorLabels[i], "B%u", i + 1);
+    lv_obj_set_style_text_color(buttonIndicatorLabels[i], lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_text_font(buttonIndicatorLabels[i], &lv_font_montserrat_20, 0);
+    lv_obj_center(buttonIndicatorLabels[i]);
+  }
+
   motorLabel = lv_label_create(root);
   lv_obj_set_style_text_color(motorLabel, lv_color_hex(0xFFFFFF), 0);
   lv_obj_set_style_text_font(motorLabel, &lv_font_montserrat_20, 0);
@@ -351,6 +367,14 @@ void updateDashboard() {
     lv_label_set_text_fmt(analogLabel[i], "A%u  %4u", i + 1, value);
     lv_bar_set_value(analogBar[i], value, LV_ANIM_OFF);
   }
+  for (uint8_t i = 0; i < 6; ++i) {
+    bool pressed = buttonStable[i];
+    lv_obj_set_style_bg_color(buttonIndicators[i],
+                              pressed ? lv_color_hex(0x50D890) : lv_color_hex(0x24445A), 0);
+    lv_obj_set_style_text_color(buttonIndicatorLabels[i],
+                                pressed ? lv_color_hex(0x101820) : lv_color_hex(0xFFFFFF), 0);
+  }
+
   if (haveFeedback) {
     lv_label_set_text_fmt(motorLabel,
       "RECEIVER OUTPUTS\n\nSabertooth M1: %d\nSabertooth M2: %d\nSyRen: %d\n\nReceiver controls\nA1 %u   A2 %u\nA3 %u   A4 %u",

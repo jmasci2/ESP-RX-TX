@@ -34,7 +34,7 @@ The Sabertooth uses Simplified Serial at 9600 baud from receiver GPIO4 to S1, wi
 
 Receiver battery sensing uses a divider from battery positive through 100 kΩ to receiver GPIO32 and 15 kΩ from GPIO32 to ground (maximum about 25 V). It reports only the battery connected to this divider. Join signal grounds. Never connect battery positive directly to an ESP32 GPIO.
 
-The screen reports ESP-NOW link age, last track number sent, current track bank, all four local analog controls, receiver control positions, Sabertooth/SyRen commanded power, and receiver battery voltage. Reported “positions” are ADC control positions, not motor shaft positions; encoders are needed for actual shaft feedback. The six separate physical buttons remain available through the PCF8574.
+The screen reports elapsed ESP-NOW connection time, last track number sent, current track bank, all four local analog controls, the live pressed state of each physical button, receiver control positions, Sabertooth/SyRen commanded power, and receiver battery voltage. Reported “positions” are ADC control positions, not motor shaft positions; encoders are needed for actual shaft feedback. The six separate physical buttons remain available through the PCF8574.
 
 ## ESP-IDF transmitter build
 

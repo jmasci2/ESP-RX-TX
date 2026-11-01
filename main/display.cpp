@@ -26,6 +26,8 @@ static lv_obj_t *linkLabel = nullptr;
 static lv_obj_t *keyLabel = nullptr;
 static lv_obj_t *analogLabel[4]{};
 static lv_obj_t *analogBar[4]{};
+static lv_obj_t *buttonIndicators[6]{};
+static lv_obj_t *buttonIndicatorLabels[6]{};
 static lv_obj_t *motorLabel = nullptr;
 static lv_obj_t *batteryLabel = nullptr;
 
@@ -70,6 +72,21 @@ static void createDashboard() {
     lv_bar_set_range((analogBar[i] = lv_bar_create(root)), 0, 4095);
     lv_obj_set_size(analogBar[i], 230, 24);
     lv_obj_set_pos(analogBar[i], 120, y + 3);
+  }
+
+  for (uint8_t i = 0; i < 6; ++i) {
+    buttonIndicators[i] = lv_obj_create(root);
+    lv_obj_set_size(buttonIndicators[i], 48, 28);
+    lv_obj_set_pos(buttonIndicators[i], 24 + i * 54, 306);
+    lv_obj_set_style_radius(buttonIndicators[i], 6, 0);
+    lv_obj_set_style_bg_color(buttonIndicators[i], lv_color_hex(0x24445A), 0);
+    lv_obj_set_style_border_width(buttonIndicators[i], 1, 0);
+    lv_obj_set_style_border_color(buttonIndicators[i], lv_color_hex(0x456273), 0);
+    buttonIndicatorLabels[i] = lv_label_create(buttonIndicators[i]);
+    lv_label_set_text_fmt(buttonIndicatorLabels[i], "B%u", i + 1);
+    lv_obj_set_style_text_color(buttonIndicatorLabels[i], lv_color_hex(0xFFFFFF), 0);
+    lv_obj_set_style_text_font(buttonIndicatorLabels[i], &lv_font_montserrat_20, 0);
+    lv_obj_center(buttonIndicatorLabels[i]);
   }
 
   motorLabel = lv_label_create(root);
@@ -147,37 +164,96 @@ void initializeDisplayUi() {
 
 void updateDisplay() {
   uint32_t now = millis();
-  if (now - appState.lastUiUpdate < 200) return;
+  if (now - appState.lastUiUpdate < 50) return;
   appState.lastUiUpdate = now;
   bool connected = appState.haveFeedback && (now - appState.lastFeedbackAt < 1500);
-  lv_label_set_text_fmt(linkLabel, connected ? "LINK OK  %ums" : "LINK LOST",
-                        static_cast<unsigned int>(connected ? now - appState.lastFeedbackAt : 0));
-  lv_obj_set_style_text_color(linkLabel,
-                              connected ? lv_color_hex(0x50D890) : lv_color_hex(0xFF5050), 0);
-  if (appState.lastTrackSelected) {
-    lv_label_set_text_fmt(keyLabel, "Last track sent: %u", appState.lastTrackSelected);
-  } else {
-    lv_label_set_text(keyLabel, "Last track sent: --");
+  static uint32_t linkConnectedAt = 0;
+  static uint32_t displayedLinkSeconds = UINT32_MAX;
+  static bool wasConnected = false;
+  static bool linkInitialized = false;
+  if (connected && !wasConnected) linkConnectedAt = now;
+  if (connected) {
+    uint32_t elapsedSeconds = (now - linkConnectedAt) / 1000;
+    if (!linkInitialized || !wasConnected || elapsedSeconds != displayedLinkSeconds) {
+      lv_label_set_text_fmt(linkLabel, "LINK OK  %lus",
+                            static_cast<unsigned long>(elapsedSeconds));
+      displayedLinkSeconds = elapsedSeconds;
+    }
+  } else if (!linkInitialized || wasConnected) {
+    lv_label_set_text(linkLabel, "LINK LOST");
+  }
+  if (!linkInitialized || connected != wasConnected) {
+    lv_obj_set_style_text_color(linkLabel,
+                                connected ? lv_color_hex(0x50D890) : lv_color_hex(0xFF5050), 0);
+  }
+  wasConnected = connected;
+  linkInitialized = true;
+
+  static uint8_t displayedTrack = 0;
+  static bool trackInitialized = false;
+  if (!trackInitialized || appState.lastTrackSelected != displayedTrack) {
+    if (appState.lastTrackSelected) {
+      lv_label_set_text_fmt(keyLabel, "Last track sent: %u", appState.lastTrackSelected);
+    } else {
+      lv_label_set_text(keyLabel, "Last track sent: --");
+    }
+    displayedTrack = appState.lastTrackSelected;
+    trackInitialized = true;
   }
 
+  static uint16_t displayedAnalog[4] = {UINT16_MAX, UINT16_MAX, UINT16_MAX, UINT16_MAX};
   for (uint8_t i = 0; i < 4; ++i) {
     uint16_t value = appState.lastAnalog[i] == 0xFFFF ? 0 : appState.lastAnalog[i];
-    lv_label_set_text_fmt(analogLabel[i], "A%u  %4u", i + 1, value);
-    lv_bar_set_value(analogBar[i], value, LV_ANIM_OFF);
+    if (value != displayedAnalog[i]) {
+      lv_label_set_text_fmt(analogLabel[i], "A%u  %4u", i + 1, value);
+      lv_bar_set_value(analogBar[i], value, LV_ANIM_OFF);
+      displayedAnalog[i] = value;
+    }
   }
 
-  if (appState.haveFeedback) {
-    lv_label_set_text_fmt(
-        motorLabel,
-        "RECEIVER OUTPUTS\n\nSabertooth M1: %d\nSabertooth M2: %d\nSyRen: %d\n\nReceiver controls\nA1 %u   A2 %u\nA3 %u   A4 %u",
-        appState.lastFeedback.sabertoothMotor1, appState.lastFeedback.sabertoothMotor2,
-        appState.lastFeedback.syrenMotor, appState.lastFeedback.analogPosition[0],
-        appState.lastFeedback.analogPosition[1], appState.lastFeedback.analogPosition[2],
-        appState.lastFeedback.analogPosition[3]);
-    lv_label_set_text_fmt(batteryLabel, "RECEIVER BATTERY\n\n%.2f V",
-                          appState.lastFeedback.receiverBatteryMv / 1000.0f);
-  } else {
-    lv_label_set_text(motorLabel, "Waiting for receiver feedback...");
-    lv_label_set_text(batteryLabel, "RECEIVER BATTERY\n\n--");
+  static bool displayedButtons[6]{};
+  for (uint8_t i = 0; i < 6; ++i) {
+    bool pressed = appState.buttonStable[i];
+    if (pressed != displayedButtons[i]) {
+      lv_obj_set_style_bg_color(buttonIndicators[i],
+                                pressed ? lv_color_hex(0x50D890) : lv_color_hex(0x24445A), 0);
+      lv_obj_set_style_text_color(buttonIndicatorLabels[i],
+                                  pressed ? lv_color_hex(0x101820) : lv_color_hex(0xFFFFFF), 0);
+      displayedButtons[i] = pressed;
+    }
+  }
+
+  static FeedbackPacket displayedFeedback{};
+  static bool feedbackDisplayInitialized = false;
+  static bool displayedHaveFeedback = false;
+  const FeedbackPacket &feedback = appState.lastFeedback;
+  const bool feedbackChanged =
+      feedback.sabertoothMotor1 != displayedFeedback.sabertoothMotor1 ||
+      feedback.sabertoothMotor2 != displayedFeedback.sabertoothMotor2 ||
+      feedback.syrenMotor != displayedFeedback.syrenMotor ||
+      feedback.receiverBatteryMv != displayedFeedback.receiverBatteryMv ||
+      feedback.analogPosition[0] != displayedFeedback.analogPosition[0] ||
+      feedback.analogPosition[1] != displayedFeedback.analogPosition[1] ||
+      feedback.analogPosition[2] != displayedFeedback.analogPosition[2] ||
+      feedback.analogPosition[3] != displayedFeedback.analogPosition[3];
+  if (!feedbackDisplayInitialized || appState.haveFeedback != displayedHaveFeedback ||
+      (appState.haveFeedback && feedbackChanged)) {
+    if (appState.haveFeedback) {
+      lv_label_set_text_fmt(
+          motorLabel,
+          "RECEIVER OUTPUTS\nM1 %d   M2 %d   S %d\nReceiver controls\nA1 %u   A2 %u\nA3 %u   A4 %u",
+          appState.lastFeedback.sabertoothMotor1, appState.lastFeedback.sabertoothMotor2,
+          appState.lastFeedback.syrenMotor, appState.lastFeedback.analogPosition[0],
+          appState.lastFeedback.analogPosition[1], appState.lastFeedback.analogPosition[2],
+          appState.lastFeedback.analogPosition[3]);
+      lv_label_set_text_fmt(batteryLabel, "RECEIVER BATTERY\n%.2f V",
+                            appState.lastFeedback.receiverBatteryMv / 1000.0f);
+      displayedFeedback = feedback;
+    } else {
+      lv_label_set_text(motorLabel, "Waiting for receiver\nfeedback...");
+      lv_label_set_text(batteryLabel, "RECEIVER BATTERY\n--");
+    }
+    displayedHaveFeedback = appState.haveFeedback;
+    feedbackDisplayInitialized = true;
   }
 }
