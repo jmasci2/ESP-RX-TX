@@ -24,3 +24,7 @@ build/esp-idf/main/CMakeFiles/__idf_main.dir/buttons.cpp.obj
 build/esp-idf/main/CMakeFiles/__idf_main.dir/display.cpp.obj
 build/esp-idf/main/CMakeFiles/__idf_main.dir/esp_now_link.cpp.obj
 build/esp-idf/main/CMakeFiles/__idf_main.dir/main.cpp.obj
+*.json
+*.bin
+*.a
+*.obj
