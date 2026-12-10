@@ -26,12 +26,12 @@ static void onReceive(const esp_now_recv_info_t *info, const uint8_t *data, int 
   appState.lastFeedback = feedback;
   appState.haveFeedback = true;
   appState.lastFeedbackAt = millis();
-  Serial.printf(
-      "RX feedback #%u | controls A1=%u A2=%u A3=%u A4=%u | Sabertooth M1=%d M2=%d | SyRen=%d | receiver battery=%.2fV\n",
-      feedback.sequence, feedback.analogPosition[0], feedback.analogPosition[1],
-      feedback.analogPosition[2], feedback.analogPosition[3],
-      feedback.sabertoothMotor1, feedback.sabertoothMotor2, feedback.syrenMotor,
-      feedback.receiverBatteryMv / 1000.0f);
+  //Serial.printf(
+  //    "RX feedback #%u | controls A1=%u A2=%u A3=%u A4=%u | Sabertooth M1=%d M2=%d | SyRen=%d | receiver battery=%.2fV\n",
+  //    feedback.sequence, feedback.analogPosition[0], feedback.analogPosition[1],
+  //    feedback.analogPosition[2], feedback.analogPosition[3],
+  //    feedback.sabertoothMotor1, feedback.sabertoothMotor2, feedback.syrenMotor,
+ //     feedback.receiverBatteryMv / 1000.0f);
 }
 
 static void onSent(const esp_now_send_info_t *txInfo, esp_now_send_status_t status) {
@@ -47,8 +47,8 @@ bool sendInput(uint8_t type, uint8_t code, uint16_t value) {
                                  sizeof(packet));
   if (error != ESP_OK) return false;
 
-  Serial.printf("TX type=%u code=%u value=%u seq=%u\n",
-                packet.type, packet.code, packet.value, packet.sequence);
+  //Serial.printf("TX type=%u code=%u value=%u seq=%u\n",
+  //              packet.type, packet.code, packet.value, packet.sequence);
   return true;
 }
 
@@ -56,7 +56,12 @@ void sendKeepalive() {
   uint32_t now = millis();
   if (now - appState.lastKeepaliveAt < KEEPALIVE_INTERVAL_MS) return;
   appState.lastKeepaliveAt = now;
-  if (!sendInput(EVENT_KEEPALIVE, 0, 0)) {
+  uint8_t pressedMask = 0;
+  for (uint8_t i = 0; i < 6; ++i) {
+    if (appState.buttonStable[i]) pressedMask |= static_cast<uint8_t>(1U << i);
+  }
+  // The keepalive mask also reconciles missed momentary-button release packets.
+  if (!sendInput(EVENT_KEEPALIVE, pressedMask, 0)) {
     Serial.println("Queueing ESP-NOW keepalive failed");
   }
 }

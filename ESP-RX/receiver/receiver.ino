@@ -27,7 +27,9 @@ static constexpr uint8_t EVENT_ANALOG = 2;
 static constexpr uint8_t EVENT_BUTTON = 3;
 static constexpr uint8_t EVENT_TRACK = 5;
 static constexpr uint8_t EVENT_KEEPALIVE = 6;
-static constexpr uint8_t PHYSICAL_BUTTON_CODE_BASE = 65;
+static constexpr uint8_t BUTTON_OUTPUT_CODE_BASE = 65;
+static constexpr uint8_t BUTTON_OUTPUT_PINS[6] = {18, 13, 33, 25, 26, 27};
+static constexpr uint8_t BUTTON_OUTPUT_ACTIVE_LEVEL = HIGH;
 HardwareSerial mp3Serial(2);
 HardwareSerial sabertoothSerial(1);
 EspSoftwareSerial::UART syrenSerial;
@@ -131,8 +133,19 @@ void stopMotors(const char *reason) {
   lastMotor2 = 0;
   syrenSerial.write(syrenCommandForPower(0));
   lastSyrenPower = 0;
+  for (uint8_t i = 0; i < 6; ++i) {
+    digitalWrite(BUTTON_OUTPUT_PINS[i], LOW);
+  }
   failsafeStopped = true;
   Serial.printf("FAILSAFE: motors stopped (%s)\n", reason);
+}
+
+void setButtonOutputsFromMask(uint8_t pressedMask) {
+  for (uint8_t i = 0; i < 6; ++i) {
+    bool pressed = (pressedMask & (1U << i)) != 0;
+    digitalWrite(BUTTON_OUTPUT_PINS[i],
+                 pressed ? BUTTON_OUTPUT_ACTIVE_LEVEL : !BUTTON_OUTPUT_ACTIVE_LEVEL);
+  }
 }
 
 void onReceive(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
@@ -154,7 +167,11 @@ void onReceive(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
   lastInputAt = millis();
   failsafeStopped = false;
 
-  if (packet.type == EVENT_KEEPALIVE) return;
+  if (packet.type == EVENT_KEEPALIVE) {
+    // Keepalive code carries the current six-button mask to recover dropped releases.
+    setButtonOutputsFromMask(packet.code);
+    return;
+  }
   if (packet.type == EVENT_ANALOG) {
     if (packet.code < 4) {
       analogValues[packet.code] = packet.value;
@@ -170,13 +187,16 @@ void onReceive(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
     return;
   }
   if (packet.type == EVENT_BUTTON) {
-    if (packet.code >= PHYSICAL_BUTTON_CODE_BASE &&
-        packet.code < PHYSICAL_BUTTON_CODE_BASE + 6) {
+    if (packet.code >= BUTTON_OUTPUT_CODE_BASE &&
+        packet.code < BUTTON_OUTPUT_CODE_BASE + 6 && packet.value <= 1) {
+      uint8_t index = packet.code - BUTTON_OUTPUT_CODE_BASE;
+      digitalWrite(BUTTON_OUTPUT_PINS[index],
+                   packet.value ? BUTTON_OUTPUT_ACTIVE_LEVEL : !BUTTON_OUTPUT_ACTIVE_LEVEL);
       Serial.printf("BUTTON %u %s  seq=%u\n",
-                    packet.code - PHYSICAL_BUTTON_CODE_BASE + 1,
+                    index + 1,
                     packet.value ? "PRESSED" : "RELEASED", packet.sequence);
     } else {
-      Serial.printf("Ignoring invalid button value %u\n", packet.code);
+      Serial.printf("Ignoring invalid button code/value %u/%u\n", packet.code, packet.value);
     }
     return;
   }
@@ -254,6 +274,10 @@ void setup() {
 
   analogReadResolution(12);
   pinMode(BATTERY_SENSE_PIN, INPUT);
+  for (uint8_t i = 0; i < 6; ++i) {
+    pinMode(BUTTON_OUTPUT_PINS[i], OUTPUT);
+    digitalWrite(BUTTON_OUTPUT_PINS[i], LOW);
+  }
   mp3Serial.begin(MP3_BAUD, SERIAL_8N1, MP3_RX_PIN, MP3_TX_PIN);
   sabertoothSerial.begin(SABER_BAUD, SERIAL_8N1, -1, SABER_TX_PIN);
   syrenSerial.begin(SYREN_BAUD, EspSoftwareSerial::SWSERIAL_8N1, -1, SYREN_TX_PIN);

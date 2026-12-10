@@ -8,18 +8,16 @@
 #include "esp_err.h"
 #include "esp_now_link.hpp"
 
-static constexpr uint8_t BUTTON_PCF8574_ADDRESS = 0x20;
 static constexpr uint8_t ADS1115_ADDRESS = 0x48;
 static constexpr uint16_t ANALOG_DELTA = 32;
 static constexpr uint32_t ANALOG_SAMPLE_MS = 40;
 static constexpr uint32_t ANALOG_KEEPALIVE_MS = 200;
-static constexpr uint32_t BUTTON_DEBOUNCE_MS = 30;
 
 static i2c_master_dev_handle_t ads1115I2cDevice = nullptr;
-static i2c_master_dev_handle_t buttonExpanderI2cDevice = nullptr;
 static bool externalI2cReady = false;
 static lv_obj_t *bankLabel = nullptr;
 static lv_obj_t *trackButtonLabels[16]{};
+static lv_obj_t *outputButtonLabels[6]{};
 
 static long mapValue(long value, long inputMin, long inputMax, long outputMin, long outputMax) {
   return (value - inputMin) * (outputMax - outputMin) / (inputMax - inputMin) + outputMin;
@@ -29,7 +27,7 @@ static long clampValue(long value, long low, long high) {
   return std::min(std::max(value, low), high);
 }
 
-bool initializeButtonHardware() {
+bool initializeAnalogHardware() {
   i2c_master_bus_handle_t bus = nullptr;
   esp_err_t error = i2c_master_get_bus_handle(I2C_NUM_0, &bus);
   if (error != ESP_OK) {
@@ -48,16 +46,6 @@ bool initializeButtonHardware() {
     return false;
   }
 
-  i2c_device_config_t buttonConfig = deviceConfig;
-  buttonConfig.device_address = BUTTON_PCF8574_ADDRESS;
-  error = i2c_master_bus_add_device(bus, &buttonConfig, &buttonExpanderI2cDevice);
-  if (error != ESP_OK) {
-    Serial.printf("Could not add PCF8574 to the I2C bus: %s\n", esp_err_to_name(error));
-    ESP_ERROR_CHECK(i2c_master_bus_rm_device(ads1115I2cDevice));
-    ads1115I2cDevice = nullptr;
-    return false;
-  }
-
   externalI2cReady = true;
   return true;
 }
@@ -68,24 +56,6 @@ bool probeAds1115() {
   uint8_t configBytes[2]{};
   return i2c_master_transmit_receive(ads1115I2cDevice, &configRegister, 1,
                                      configBytes, sizeof(configBytes), 100) == ESP_OK;
-}
-
-static bool writeExpander(uint8_t value) {
-  return externalI2cReady &&
-         i2c_master_transmit(buttonExpanderI2cDevice, &value, 1, 100) == ESP_OK;
-}
-
-bool probeButtonExpander() {
-  return writeExpander(0xFF);
-}
-
-static uint8_t readExpander() {
-  uint8_t value = 0xFF;
-  if (!externalI2cReady ||
-      i2c_master_receive(buttonExpanderI2cDevice, &value, 1, 100) != ESP_OK) {
-    return 0xFF;
-  }
-  return value;
 }
 
 static bool readAds1115(uint8_t channel, int16_t &sample) {
@@ -110,7 +80,7 @@ static bool readAds1115(uint8_t channel, int16_t &sample) {
   return true;
 }
 
-static void pollAnalogInputs() {
+void pollAnalogInputs() {
   uint32_t now = millis();
   if (now - appState.lastAnalogSample < ANALOG_SAMPLE_MS) return;
   appState.lastAnalogSample = now;
@@ -129,34 +99,6 @@ static void pollAnalogInputs() {
       }
     }
   }
-}
-
-static void pollPhysicalButtons() {
-  if (!externalI2cReady) return;
-  uint32_t now = millis();
-  if (!writeExpander(0xFF)) return;
-  uint8_t pins = readExpander();
-
-  for (uint8_t i = 0; i < 6; ++i) {
-    bool reading = (pins & (1U << i)) == 0;
-    if (reading != appState.buttonRaw[i]) {
-      appState.buttonRaw[i] = reading;
-      appState.buttonChangedAt[i] = now;
-    }
-    if (appState.buttonStable[i] != appState.buttonRaw[i] &&
-        now - appState.buttonChangedAt[i] >= BUTTON_DEBOUNCE_MS) {
-      appState.buttonStable[i] = appState.buttonRaw[i];
-      if (!sendInput(EVENT_BUTTON, PHYSICAL_BUTTON_CODE_BASE + i,
-                     appState.buttonStable[i] ? 1 : 0)) {
-        Serial.println("Queueing button ESP-NOW packet failed");
-      }
-    }
-  }
-}
-
-void pollInputButtonsAndAnalog() {
-  pollAnalogInputs();
-  pollPhysicalButtons();
 }
 
 static void updateTrackBankLabels() {
@@ -184,6 +126,67 @@ static void bankButtonEvent(lv_event_t *event) {
   appState.selectedBank = forward ? (appState.selectedBank + 1) % 4
                                   : (appState.selectedBank + 3) % 4;
   updateTrackBankLabels();
+}
+
+static void outputButtonEvent(lv_event_t *event) {
+  const lv_event_code_t eventCode = lv_event_get_code(event);
+  if (eventCode != LV_EVENT_PRESSED && eventCode != LV_EVENT_RELEASED &&
+      eventCode != LV_EVENT_PRESS_LOST) {
+    return;
+  }
+
+  const uint8_t index = static_cast<uint8_t>(
+      reinterpret_cast<uintptr_t>(lv_event_get_user_data(event)));
+  if (index >= 6) return;
+
+  const bool pressed = eventCode == LV_EVENT_PRESSED;
+  if (appState.buttonStable[index] == pressed) return;
+  appState.buttonStable[index] = pressed;
+
+  lv_obj_t *button = static_cast<lv_obj_t *>(lv_event_get_target(event));
+  lv_obj_set_style_bg_color(button, pressed ? lv_color_hex(0x50D890)
+                                            : lv_color_hex(0x24445A),
+                            LV_PART_MAIN);
+  lv_obj_set_style_text_color(outputButtonLabels[index],
+                              pressed ? lv_color_hex(0x101820)
+                                      : lv_color_hex(0xFFFFFF),
+                              0);
+  lv_label_set_text_fmt(outputButtonLabels[index], pressed ? "ON" : "OUT %u", index + 1);
+
+  if (!sendInput(EVENT_BUTTON, BUTTON_OUTPUT_CODE_BASE + index, pressed ? 1 : 0)) {
+    Serial.println("Queueing output button ESP-NOW packet failed");
+  }
+}
+
+void createOutputButtons(lv_obj_t *parent) {
+  lv_obj_t *heading = lv_label_create(parent);
+  lv_label_set_text(heading, "RECEIVER OUTPUTS - TOUCH AND HOLD");
+  lv_obj_set_style_text_color(heading, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_text_font(heading, &lv_font_montserrat_14, 0);
+  lv_obj_set_pos(heading, 24, 280);
+
+  for (uint8_t i = 0; i < 6; ++i) {
+    lv_obj_t *button = lv_button_create(parent);
+    lv_obj_set_size(button, 58, 36);
+    lv_obj_set_pos(button, 24 + i * 64, 300);
+    lv_obj_set_style_bg_color(button, lv_color_hex(0x24445A), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(button, lv_color_hex(0x50D890),
+                              static_cast<lv_style_selector_t>(LV_PART_MAIN) |
+                                  static_cast<lv_style_selector_t>(LV_STATE_PRESSED));
+    lv_obj_set_style_border_width(button, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_color(button, lv_color_hex(0x456273), LV_PART_MAIN);
+    lv_obj_add_event_cb(button, outputButtonEvent, LV_EVENT_PRESSED,
+                        reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
+    lv_obj_add_event_cb(button, outputButtonEvent, LV_EVENT_RELEASED,
+                        reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
+    lv_obj_add_event_cb(button, outputButtonEvent, LV_EVENT_PRESS_LOST,
+                        reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
+
+    outputButtonLabels[i] = lv_label_create(button);
+    lv_label_set_text_fmt(outputButtonLabels[i], "OUT %u", i + 1);
+    lv_obj_set_style_text_font(outputButtonLabels[i], &lv_font_montserrat_14, 0);
+    lv_obj_center(outputButtonLabels[i]);
+  }
 }
 
 void createTrackButtons(lv_obj_t *parent) {

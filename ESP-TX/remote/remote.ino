@@ -18,18 +18,16 @@ SET_LOOP_TASK_STACK_SIZE(16 * 1024);
 #endif
 
 static constexpr uint8_t WIFI_CHANNEL = 6;
-static constexpr uint8_t BUTTON_PCF8574_ADDRESS = 0x21; // six buttons on separate expander
 static constexpr uint8_t ADS1115_ADDRESS = 0x48;
 static constexpr uint8_t EVENT_ANALOG = 2;
 static constexpr uint8_t EVENT_BUTTON = 3;
 static constexpr uint8_t EVENT_TRACK = 5;
 static constexpr uint8_t EVENT_KEEPALIVE = 6;
-static constexpr uint8_t PHYSICAL_BUTTON_CODE_BASE = 65;
+static constexpr uint8_t BUTTON_OUTPUT_CODE_BASE = 65;
 static constexpr uint8_t EVENT_FEEDBACK = 0x80;
 static constexpr uint16_t ANALOG_DELTA = 32; // send after ~32 ADC counts of movement
 static constexpr uint32_t ANALOG_SAMPLE_MS = 40;
 static constexpr uint32_t ANALOG_KEEPALIVE_MS = 200;
-static constexpr uint32_t BUTTON_DEBOUNCE_MS = 30;
 static constexpr uint32_t KEEPALIVE_INTERVAL_MS = 250;
 
 // Replace with the RECEIVER's Wi-Fi station MAC, printed in its Serial Monitor.
@@ -44,7 +42,7 @@ bool externalI2cReady = false;
 uint8_t *lvBuffer = nullptr;
 uint16_t lvBufferLines = 0;
 lv_obj_t *linkLabel, *keyLabel, *analogLabel[4], *analogBar[4];
-lv_obj_t *buttonIndicators[6], *buttonIndicatorLabels[6];
+lv_obj_t *outputButtonLabels[6];
 lv_obj_t *motorLabel, *batteryLabel, *bankLabel;
 lv_obj_t *trackButtonLabels[16];
 uint32_t lastFeedbackAt = 0;
@@ -75,9 +73,7 @@ static constexpr uint16_t PACKET_MAGIC = 0x4B42;
 uint16_t sequenceNumber = 0;
 uint16_t lastAnalog[4] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
 uint32_t lastAnalogSentAt[4] = {0, 0, 0, 0};
-bool buttonRaw[6];
 bool buttonStable[6];
-uint32_t buttonChangedAt[6] = {0, 0, 0, 0, 0, 0};
 uint32_t lastAnalogSample = 0;
 uint32_t lastKeepaliveAt = 0;
 
@@ -123,7 +119,11 @@ void sendKeepalive() {
   uint32_t now = millis();
   if (now - lastKeepaliveAt < KEEPALIVE_INTERVAL_MS) return;
   lastKeepaliveAt = now;
-  if (!sendInput(EVENT_KEEPALIVE, 0, 0)) {
+  uint8_t pressedMask = 0;
+  for (uint8_t i = 0; i < 6; ++i) {
+    if (buttonStable[i]) pressedMask |= static_cast<uint8_t>(1U << i);
+  }
+  if (!sendInput(EVENT_KEEPALIVE, pressedMask, 0)) {
     Serial.println("Queueing ESP-NOW keepalive failed");
   }
 }
@@ -154,20 +154,6 @@ bool readAds1115(uint8_t channel, int16_t &sample) {
   return true;
 }
 
-bool writeExpander(uint8_t value) {
-  return externalI2cReady &&
-         i2c_master_write_to_device(I2C_NUM_0, BUTTON_PCF8574_ADDRESS, &value, 1,
-                                    pdMS_TO_TICKS(100)) == ESP_OK;
-}
-
-uint8_t readExpander() {
-  uint8_t value = 0xFF;
-  if (!externalI2cReady ||
-      i2c_master_read_from_device(I2C_NUM_0, BUTTON_PCF8574_ADDRESS, &value, 1,
-                                  pdMS_TO_TICKS(100)) != ESP_OK) return 0xFF;
-  return value;
-}
-
 void pollAnalogInputs() {
   uint32_t now = millis();
   if (now - lastAnalogSample < ANALOG_SAMPLE_MS) return;
@@ -183,27 +169,6 @@ void pollAnalogInputs() {
       lastAnalogSentAt[i] = now;
       if (!sendInput(EVENT_ANALOG, i, value)) {
         Serial.println("Queueing analog ESP-NOW packet failed");
-      }
-    }
-  }
-}
-
-void pollButtons() {
-  if (!externalI2cReady) return;
-  uint32_t now = millis();
-  if (!writeExpander(0xFF)) return;
-  uint8_t pins = readExpander();
-  for (uint8_t i = 0; i < 6; ++i) {
-    bool reading = (pins & (1U << i)) == 0; // active-low, PCF8574 pull-up
-    if (reading != buttonRaw[i]) {
-      buttonRaw[i] = reading;
-      buttonChangedAt[i] = now;
-    }
-    if (buttonStable[i] != buttonRaw[i] && now - buttonChangedAt[i] >= BUTTON_DEBOUNCE_MS) {
-      buttonStable[i] = buttonRaw[i];
-      if (!sendInput(EVENT_BUTTON, PHYSICAL_BUTTON_CODE_BASE + i,
-                     buttonStable[i] ? 1 : 0)) {
-        Serial.println("Queueing button ESP-NOW packet failed");
       }
     }
   }
@@ -263,6 +228,61 @@ void bankButtonEvent(lv_event_t *event) {
   updateTrackBankLabels();
 }
 
+void outputButtonEvent(lv_event_t *event) {
+  const lv_event_code_t eventCode = lv_event_get_code(event);
+  if (eventCode != LV_EVENT_PRESSED && eventCode != LV_EVENT_RELEASED &&
+      eventCode != LV_EVENT_PRESS_LOST) return;
+
+  const uint8_t index = static_cast<uint8_t>(
+      reinterpret_cast<uintptr_t>(lv_event_get_user_data(event)));
+  if (index >= 6) return;
+
+  const bool pressed = eventCode == LV_EVENT_PRESSED;
+  if (buttonStable[index] == pressed) return;
+  buttonStable[index] = pressed;
+
+  lv_obj_t *button = static_cast<lv_obj_t *>(lv_event_get_target(event));
+  lv_obj_set_style_bg_color(button, pressed ? lv_color_hex(0x50D890)
+                                            : lv_color_hex(0x24445A),
+                            LV_PART_MAIN);
+  lv_obj_set_style_text_color(outputButtonLabels[index],
+                              pressed ? lv_color_hex(0x101820)
+                                      : lv_color_hex(0xFFFFFF),
+                              0);
+  lv_label_set_text_fmt(outputButtonLabels[index], pressed ? "ON" : "OUT %u", index + 1);
+  if (!sendInput(EVENT_BUTTON, BUTTON_OUTPUT_CODE_BASE + index, pressed ? 1 : 0)) {
+    Serial.println("Queueing output button ESP-NOW packet failed");
+  }
+}
+
+void createOutputButtons(lv_obj_t *root) {
+  lv_obj_t *heading = lv_label_create(root);
+  lv_label_set_text(heading, "RECEIVER OUTPUTS - TOUCH AND HOLD");
+  lv_obj_set_style_text_color(heading, lv_color_hex(0xFFFFFF), 0);
+  lv_obj_set_style_text_font(heading, &lv_font_montserrat_14, 0);
+  lv_obj_set_pos(heading, 24, 280);
+
+  for (uint8_t i = 0; i < 6; ++i) {
+    lv_obj_t *button = lv_button_create(root);
+    lv_obj_set_size(button, 58, 36);
+    lv_obj_set_pos(button, 24 + i * 64, 300);
+    lv_obj_set_style_bg_color(button, lv_color_hex(0x24445A), LV_PART_MAIN);
+    lv_obj_set_style_border_width(button, 1, LV_PART_MAIN);
+    lv_obj_set_style_border_color(button, lv_color_hex(0x456273), LV_PART_MAIN);
+    lv_obj_add_event_cb(button, outputButtonEvent, LV_EVENT_PRESSED,
+                        reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
+    lv_obj_add_event_cb(button, outputButtonEvent, LV_EVENT_RELEASED,
+                        reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
+    lv_obj_add_event_cb(button, outputButtonEvent, LV_EVENT_PRESS_LOST,
+                        reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
+
+    outputButtonLabels[i] = lv_label_create(button);
+    lv_label_set_text_fmt(outputButtonLabels[i], "OUT %u", i + 1);
+    lv_obj_set_style_text_font(outputButtonLabels[i], &lv_font_montserrat_14, 0);
+    lv_obj_center(outputButtonLabels[i]);
+  }
+}
+
 void createDashboard() {
   lv_obj_t *root = lv_screen_active();
   lv_obj_set_style_bg_color(root, lv_color_hex(0x101820), 0);
@@ -296,20 +316,7 @@ void createDashboard() {
     lv_obj_set_size(analogBar[i], 230, 24);
     lv_obj_set_pos(analogBar[i], 120, y + 3);
   }
-  for (uint8_t i = 0; i < 6; ++i) {
-    buttonIndicators[i] = lv_obj_create(root);
-    lv_obj_set_size(buttonIndicators[i], 48, 28);
-    lv_obj_set_pos(buttonIndicators[i], 24 + i * 54, 306);
-    lv_obj_set_style_radius(buttonIndicators[i], 6, 0);
-    lv_obj_set_style_bg_color(buttonIndicators[i], lv_color_hex(0x24445A), 0);
-    lv_obj_set_style_border_width(buttonIndicators[i], 1, 0);
-    lv_obj_set_style_border_color(buttonIndicators[i], lv_color_hex(0x456273), 0);
-    buttonIndicatorLabels[i] = lv_label_create(buttonIndicators[i]);
-    lv_label_set_text_fmt(buttonIndicatorLabels[i], "B%u", i + 1);
-    lv_obj_set_style_text_color(buttonIndicatorLabels[i], lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_text_font(buttonIndicatorLabels[i], &lv_font_montserrat_20, 0);
-    lv_obj_center(buttonIndicatorLabels[i]);
-  }
+  createOutputButtons(root);
 
   motorLabel = lv_label_create(root);
   lv_obj_set_style_text_color(motorLabel, lv_color_hex(0xFFFFFF), 0);
@@ -367,14 +374,6 @@ void updateDashboard() {
     lv_label_set_text_fmt(analogLabel[i], "A%u  %4u", i + 1, value);
     lv_bar_set_value(analogBar[i], value, LV_ANIM_OFF);
   }
-  for (uint8_t i = 0; i < 6; ++i) {
-    bool pressed = buttonStable[i];
-    lv_obj_set_style_bg_color(buttonIndicators[i],
-                              pressed ? lv_color_hex(0x50D890) : lv_color_hex(0x24445A), 0);
-    lv_obj_set_style_text_color(buttonIndicatorLabels[i],
-                                pressed ? lv_color_hex(0x101820) : lv_color_hex(0xFFFFFF), 0);
-  }
-
   if (haveFeedback) {
     lv_label_set_text_fmt(motorLabel,
       "RECEIVER OUTPUTS\n\nSabertooth M1: %d\nSabertooth M2: %d\nSyRen: %d\n\nReceiver controls\nA1 %u   A2 %u\nA3 %u   A4 %u",
@@ -450,9 +449,6 @@ void setup() {
   if (!probeAds1115()) {
     Serial.println("ADS1115 not detected at 0x48; connect analog controls to ADS1115 A0-A3");
   }
-  if (!writeExpander(0xFF)) {
-    Serial.println("Button PCF8574 not detected at 0x21");
-  }
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
   esp_wifi_set_channel(WIFI_CHANNEL, WIFI_SECOND_CHAN_NONE);
@@ -485,12 +481,11 @@ void setup() {
     while (true) delay(100);
   }
   esp_now_register_recv_cb(onReceive);
-  Serial.println("Ready. Sending touch pad, ADS1115 analog, and PCF8574 button events.");
+  Serial.println("Ready. Sending touch pad, ADS1115 analog, and touchscreen output events.");
 }
 
 void loop() {
   pollAnalogInputs();
-  pollButtons();
   sendKeepalive();
   updateDashboard();
   lv_timer_handler();

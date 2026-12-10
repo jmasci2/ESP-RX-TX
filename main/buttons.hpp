@@ -2,8 +2,8 @@
 
 #include <lvgl.h>
 
-bool initializeButtonHardware();
+bool initializeAnalogHardware();
 bool probeAds1115();
-bool probeButtonExpander();
-void pollInputButtonsAndAnalog();
+void pollAnalogInputs();
+void createOutputButtons(lv_obj_t *parent);
 void createTrackButtons(lv_obj_t *parent);

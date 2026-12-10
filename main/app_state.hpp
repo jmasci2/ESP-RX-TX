@@ -9,7 +9,7 @@ static constexpr uint8_t EVENT_BUTTON = 3;
 static constexpr uint8_t EVENT_TRACK = 5;
 static constexpr uint8_t EVENT_KEEPALIVE = 6;
 static constexpr uint8_t EVENT_FEEDBACK = 0x80;
-static constexpr uint8_t PHYSICAL_BUTTON_CODE_BASE = 65;
+static constexpr uint8_t BUTTON_OUTPUT_CODE_BASE = 65;
 static constexpr uint16_t PACKET_MAGIC = 0x4B42;
 
 struct __attribute__((packed)) InputPacket {
@@ -40,9 +40,7 @@ struct RuntimeState {
   uint16_t sequenceNumber = 0;
   uint16_t lastAnalog[4] = {0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF};
   uint32_t lastAnalogSentAt[4] = {};
-  bool buttonRaw[6] = {};
   bool buttonStable[6] = {};
-  uint32_t buttonChangedAt[6] = {};
   uint32_t lastAnalogSample = 0;
   uint32_t lastKeepaliveAt = 0;
   uint32_t lastUiUpdate = 0;
