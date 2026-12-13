@@ -273,41 +273,7 @@
  *
  * Set to `1` to enable IO expander support, `0` to disable
  */
-#define ESP_PANEL_BOARD_USE_EXPANDER            (1)
-
-#if ESP_PANEL_BOARD_USE_EXPANDER
-/**
- * @brief IO expander chip selection
- */
-#define ESP_PANEL_BOARD_EXPANDER_CHIP           TCA95XX_8BIT
-
-/**
- * @brief IO expander I2C bus parameters configuration
- */
-/**
- * If set to 1, the bus will skip to initialize the corresponding host. Users need to initialize the host in advance.
- *
- * For drivers which created by this library, even if they use the same host, the host will be initialized only once.
- * So it is not necessary to set the macro to `1`. For other devices, please set the macro to `1` ensure that the
- * host is initialized only once.
- */
-#define ESP_PANEL_BOARD_EXPANDER_SKIP_INIT_HOST     (0)     // 0/1
-/* For general */
-#define ESP_PANEL_BOARD_EXPANDER_I2C_HOST_ID        (0)     // Typically set to 0
-/* For host */
-#if !ESP_PANEL_BOARD_EXPANDER_SKIP_INIT_HOST
-#define ESP_PANEL_BOARD_EXPANDER_I2C_CLK_HZ         (400 * 1000)
-                                                            // Typically set to 400K
-#define ESP_PANEL_BOARD_EXPANDER_I2C_SCL_PULLUP     (0)     // 0/1. Typically set to 1
-#define ESP_PANEL_BOARD_EXPANDER_I2C_SDA_PULLUP     (0)     // 0/1. Typically set to 1
-#define ESP_PANEL_BOARD_EXPANDER_I2C_IO_SCL         (20)
-#define ESP_PANEL_BOARD_EXPANDER_I2C_IO_SDA         (19)
-#endif // ESP_PANEL_BOARD_EXPANDER_SKIP_INIT_HOST
-/* For device */
-#define ESP_PANEL_BOARD_EXPANDER_I2C_ADDRESS        (0x18)  // The actual I2C address. Even for the same model of IC,
-                                                            // the I2C address may be different, and confirmation based on
-                                                            // the actual hardware connection is required
-#endif // ESP_PANEL_BOARD_USE_EXPANDER
+#define ESP_PANEL_BOARD_USE_EXPANDER            (0)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 /////////////////////// Please utilize the following macros to execute any additional code if required /////////////////
@@ -322,15 +288,13 @@
     {  \
         constexpr int LCD_RST = 2; \
         constexpr int LCD_PWR = 3; \
-        auto board = static_cast<Board *>(p);  \
-        auto expander = board->getIO_Expander()->getBase(); \
         /* Power on the panel */ \
-        expander->pinMode(LCD_PWR, OUTPUT); \
-        expander->digitalWrite(LCD_PWR, HIGH); \
+        gpio_set_direction(static_cast<gpio_num_t>(LCD_PWR), GPIO_MODE_OUTPUT); \
+        gpio_set_level(static_cast<gpio_num_t>(LCD_PWR), 1); \
         vTaskDelay(pdMS_TO_TICKS(100)); \
         /* Reset the LCD */ \
-        expander->pinMode(LCD_RST, OUTPUT); \
-        expander->digitalWrite(LCD_RST, HIGH); \
+        gpio_set_direction(static_cast<gpio_num_t>(LCD_RST), GPIO_MODE_OUTPUT); \
+        gpio_set_level(static_cast<gpio_num_t>(LCD_RST), 1); \
         vTaskDelay(pdMS_TO_TICKS(100)); \
         return true; \
     }
@@ -343,19 +307,11 @@
  */
 #define ESP_PANEL_BOARD_TOUCH_PRE_BEGIN_FUNCTION(p) \
     {  \
-        constexpr int TP_RST = 0; \
         constexpr gpio_num_t TP_INT = static_cast<gpio_num_t>(ESP_PANEL_BOARD_TOUCH_INT_IO); \
-        auto board = static_cast<Board *>(p);  \
-        auto expander = board->getIO_Expander()->getBase(); \
         /* Maintain the touch INT signal in a low state during the reset process to set its I2C address to `0x5D` */ \
         gpio_set_direction(TP_INT, GPIO_MODE_OUTPUT); \
         gpio_set_level(TP_INT, 0); \
         vTaskDelay(pdMS_TO_TICKS(10)); \
-        /* Reset the touch */ \
-        expander->pinMode(TP_RST, OUTPUT); \
-        expander->digitalWrite(TP_RST, 0); \
-        vTaskDelay(pdMS_TO_TICKS(100)); \
-        expander->digitalWrite(TP_RST, 1); \
         vTaskDelay(pdMS_TO_TICKS(200)); \
         gpio_reset_pin(TP_INT); \
         return true; \

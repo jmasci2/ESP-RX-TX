@@ -60,7 +60,7 @@ void sendKeepalive() {
   for (uint8_t i = 0; i < 6; ++i) {
     if (appState.buttonStable[i]) pressedMask |= static_cast<uint8_t>(1U << i);
   }
-  // The keepalive mask also reconciles missed momentary-button release packets.
+  // The keepalive mask reconciles missed toggle packets.
   if (!sendInput(EVENT_KEEPALIVE, pressedMask, 0)) {
     Serial.println("Queueing ESP-NOW keepalive failed");
   }

@@ -82,7 +82,7 @@ static void createDashboard() {
   batteryLabel = lv_label_create(root);
   lv_obj_set_style_text_color(batteryLabel, lv_color_hex(0xFFFFFF), 0);
   lv_obj_set_style_text_font(batteryLabel, &lv_font_montserrat_20, 0);
-  lv_obj_set_pos(batteryLabel, 350, 340);
+  lv_obj_set_pos(batteryLabel, 24, 390);
 
   createTrackButtons(root);
 }

@@ -194,7 +194,7 @@ void onReceive(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
                    packet.value ? BUTTON_OUTPUT_ACTIVE_LEVEL : !BUTTON_OUTPUT_ACTIVE_LEVEL);
       Serial.printf("BUTTON %u %s  seq=%u\n",
                     index + 1,
-                    packet.value ? "PRESSED" : "RELEASED", packet.sequence);
+                    packet.value ? "ON" : "OFF", packet.sequence);
     } else {
       Serial.printf("Ignoring invalid button code/value %u/%u\n", packet.code, packet.value);
     }

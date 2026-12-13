@@ -1,6 +1,6 @@
 # ESP32-S3 HMI remote with ESP-NOW
 
-This project pairs an ESP32-S3 transmitter with an ESP32 receiver. The transmitter targets the **Elecrow CrowPanel 7.0-inch HMI (DIS08070H / ESP32-S3-WROOM-1-N4R8)**, with an 800×480 LCD driven by EK9716BD3/EK73002ACGB and capacitive touch. It uses LVGL 9.6 for a live dashboard and a 4×4 on-screen track pad with four banks (tracks 1–16, 17–32, 33–48, and 49–64). Tapping a track sends its single numeric track number to the receiver, which plays that MP3 Trigger track. Four analog controls come from an ADS1115; six on-screen momentary buttons drive receiver GPIO outputs. The receiver sends control positions, motor commands, and battery telemetry back over ESP-NOW.
+This project pairs an ESP32-S3 transmitter with an ESP32 receiver. The transmitter targets the **Elecrow CrowPanel 7.0-inch HMI (DIS08070H / ESP32-S3-WROOM-1-N4R8)**, with an 800×480 LCD driven by EK9716BD3/EK73002ACGB and capacitive touch. It uses LVGL 9.6 for a live dashboard and a 4×4 on-screen track pad with four banks (tracks 1–16, 17–32, 33–48, and 49–64). Tapping a track sends its single numeric track number to the receiver, which plays that MP3 Trigger track. Four analog controls come from an ADS1115; six on-screen toggle buttons drive receiver GPIO outputs. The receiver sends control positions, motor commands, and battery telemetry back over ESP-NOW.
 
 The board assumption is based on Elecrow's DIS08070H 7-inch HMI. Its LCD uses a 16-bit parallel RGB interface, not SPI; the board's SPI interface is for its TF-card slot. The display-panel library initializes the RGB panel, backlight, touch controller, and the board's touch-reset expander profile. Other ESP32-S3 display boards may use different RGB timings, touch controllers, and pin mappings; select their matching `ESP32_Display_Panel` profile before use.
 
@@ -15,7 +15,7 @@ The board assumption is based on Elecrow's DIS08070H 7-inch HMI. Its LCD uses a 
 
 ## Transmitter wiring
 
-Use the CrowPanel's external I²C connector (SDA GPIO19, SCL GPIO20) for the ADS1115. The display profile initializes the touch controller and I²C master bus; the transmitter adds the ADS1115 to that same `driver_ng` bus. It does not initialize a second host or use Arduino `Wire`. The LVGL pointer driver reads touch coordinates and activates the on-screen controls. The 4×4 track pad shows buttons 1–16 in bank 1, 17–32 in bank 2, 33–48 in bank 3, and 49–64 in bank 4. **BACK** and **NEXT** beside the grid change banks, wrapping between bank 1 and bank 4. Those bank controls stay local to the transmitter. Tapping a numbered button sends one `EVENT_TRACK` packet whose value is the selected track number; it does not send key presses, ASCII digits, or a separate play command. Touch and hold one of the six output buttons to drive its receiver GPIO high; releasing it drives the output low.
+Use the CrowPanel's external I²C connector (SDA GPIO19, SCL GPIO20) for the ADS1115. The display profile initializes the touch controller and I²C master bus; the transmitter adds the ADS1115 to that same `driver_ng` bus. It does not initialize a second host or use Arduino `Wire`. The LVGL pointer driver reads touch coordinates and activates the on-screen controls. The 4×4 track pad shows buttons 1–16 in bank 1, 17–32 in bank 2, 33–48 in bank 3, and 49–64 in bank 4. **BACK** and **NEXT** beside the grid change banks, wrapping between bank 1 and bank 4. Those bank controls stay local to the transmitter. Tapping a numbered button sends one `EVENT_TRACK` packet whose value is the selected track number; it does not send key presses, ASCII digits, or a separate play command. Tap one of the six output buttons to toggle its receiver GPIO and tap it again to turn the output off.
 
 ### TX I2C schematic
 
@@ -66,7 +66,7 @@ Connect the four control wipers to ADS1115 A0–A3, with control ends at 3.3 V a
 
 ### Touchscreen receiver outputs
 
-The six **OUT 1–OUT 6** controls are momentary: press and hold on the touchscreen to drive the mapped receiver output HIGH; release to drive it LOW. On the classic ESP32 receiver build, the mapping is OUT 1 → GPIO18, OUT 2 → GPIO13, OUT 3 → GPIO33, OUT 4 → GPIO25, OUT 5 → GPIO26, and OUT 6 → GPIO27. Outputs are initialized LOW and are forced LOW if the transmitter link times out. Use an appropriate transistor, MOSFET, or relay driver for external loads; do not connect motors, relays, or other loads directly to ESP32 GPIO pins.
+The six **OUT 1–OUT 6** controls toggle in a 2-row by 3-column matrix on the lower-right side of the screen: tap once to drive the mapped receiver output HIGH and tap again to drive it LOW. On the classic ESP32 receiver build, the mapping is OUT 1 → GPIO18, OUT 2 → GPIO13, OUT 3 → GPIO33, OUT 4 → GPIO25, OUT 5 → GPIO26, and OUT 6 → GPIO27. Outputs are initialized LOW and are forced LOW if the transmitter link times out. Use an appropriate transistor, MOSFET, or relay driver for external loads; do not connect motors, relays, or other loads directly to ESP32 GPIO pins.
 
 ## Receiver wiring and operation
 

@@ -10,7 +10,7 @@
 
 `ESP32_IO_Expander` is a library designed for driving [IO expander chips](#supported-drivers) using ESP SoCs. It encapsulates various components from the [Espressif Components Registry](https://components.espressif.com/) and includes the following features:
 
-* Supports various IO expander chips, such as TCA95xx, HT8574, and CH422G.
+* Supports various IO expander chips, such as TCA95XX 16-bit, HT8574, and CH422G.
 * Supports controlling individual IO pin with functions like `pinMode()`, `digitalWrite()`, and `digitalRead()`.
 * Supports controlling multiple IO pins simultaneously with functions like `multiPinMode()`, `multiDigitalWrite()`, and `multiDigitalRead()`.
 * Compatible with the `Arduino`, `ESP-IDF` and `MicroPython` for compilation.
@@ -41,7 +41,6 @@
 |                                              **Driver**                                              | **Version** |
 | ---------------------------------------------------------------------------------------------------- | ----------- |
 | [esp_io_expander](https://components.espressif.com/components/espressif/esp_io_expander)             | 1.0.1       |
-| [TCA95XX_8BIT](https://components.espressif.com/components/espressif/esp_io_expander_tca9554)        | 1.0.1       |
 | [TCA95XX_16BIT](https://components.espressif.com/components/espressif/esp_io_expander_tca95xx_16bit) | 1.0.0       |
 | [HT8574](https://components.espressif.com/components/espressif/esp_io_expander_ht8574)               | 1.0.0       |
 | CH422G                                                                                               | x           |
@@ -98,9 +97,9 @@ Since `ESP32_IO_Expander` depends on the `esp-lib-utils` library which implement
 ```cpp
 #include <esp_io_expander.hpp>
 
-// Create and initialize the IO expander chip, such as TCA95XX_8BIT
-esp_expander::Base *expander = new esp_expander::TCA95XX_8BIT(
-    EXAMPLE_I2C_SCL_PIN, EXAMPLE_I2C_SDA_PIN, ESP_IO_EXPANDER_I2C_TCA9554_ADDRESS_000
+// Create and initialize an IO expander chip
+esp_expander::Base *expander = new esp_expander::TCA95XX_16BIT(
+    EXAMPLE_I2C_SCL_PIN, EXAMPLE_I2C_SDA_PIN, ESP_IO_EXPANDER_I2C_TCA9555_ADDRESS_000
 );
 expander->init();
 expander->begin();

@@ -230,16 +230,14 @@ void bankButtonEvent(lv_event_t *event) {
 
 void outputButtonEvent(lv_event_t *event) {
   const lv_event_code_t eventCode = lv_event_get_code(event);
-  if (eventCode != LV_EVENT_PRESSED && eventCode != LV_EVENT_RELEASED &&
-      eventCode != LV_EVENT_PRESS_LOST) return;
+  if (eventCode != LV_EVENT_CLICKED) return;
 
   const uint8_t index = static_cast<uint8_t>(
       reinterpret_cast<uintptr_t>(lv_event_get_user_data(event)));
   if (index >= 6) return;
 
-  const bool pressed = eventCode == LV_EVENT_PRESSED;
-  if (buttonStable[index] == pressed) return;
-  buttonStable[index] = pressed;
+  buttonStable[index] = !buttonStable[index];
+  const bool pressed = buttonStable[index];
 
   lv_obj_t *button = static_cast<lv_obj_t *>(lv_event_get_target(event));
   lv_obj_set_style_bg_color(button, pressed ? lv_color_hex(0x50D890)
@@ -257,23 +255,21 @@ void outputButtonEvent(lv_event_t *event) {
 
 void createOutputButtons(lv_obj_t *root) {
   lv_obj_t *heading = lv_label_create(root);
-  lv_label_set_text(heading, "RECEIVER OUTPUTS - TOUCH AND HOLD");
+  lv_label_set_text(heading, "RECEIVER OUTPUTS - TAP TO TOGGLE");
   lv_obj_set_style_text_color(heading, lv_color_hex(0xFFFFFF), 0);
   lv_obj_set_style_text_font(heading, &lv_font_montserrat_14, 0);
-  lv_obj_set_pos(heading, 24, 280);
+  lv_obj_set_pos(heading, 465, 352);
 
   for (uint8_t i = 0; i < 6; ++i) {
+    const uint8_t row = i / 3;
+    const uint8_t col = i % 3;
     lv_obj_t *button = lv_button_create(root);
     lv_obj_set_size(button, 58, 36);
-    lv_obj_set_pos(button, 24 + i * 64, 300);
+    lv_obj_set_pos(button, 465 + col * 64, 374 + row * 44);
     lv_obj_set_style_bg_color(button, lv_color_hex(0x24445A), LV_PART_MAIN);
     lv_obj_set_style_border_width(button, 1, LV_PART_MAIN);
     lv_obj_set_style_border_color(button, lv_color_hex(0x456273), LV_PART_MAIN);
-    lv_obj_add_event_cb(button, outputButtonEvent, LV_EVENT_PRESSED,
-                        reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
-    lv_obj_add_event_cb(button, outputButtonEvent, LV_EVENT_RELEASED,
-                        reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
-    lv_obj_add_event_cb(button, outputButtonEvent, LV_EVENT_PRESS_LOST,
+    lv_obj_add_event_cb(button, outputButtonEvent, LV_EVENT_CLICKED,
                         reinterpret_cast<void *>(static_cast<uintptr_t>(i)));
 
     outputButtonLabels[i] = lv_label_create(button);
@@ -325,7 +321,7 @@ void createDashboard() {
   batteryLabel = lv_label_create(root);
   lv_obj_set_style_text_color(batteryLabel, lv_color_hex(0xFFFFFF), 0);
   lv_obj_set_style_text_font(batteryLabel, &lv_font_montserrat_20, 0);
-  lv_obj_set_pos(batteryLabel, 350, 340);
+  lv_obj_set_pos(batteryLabel, 280, 340);
 
   for (uint8_t row = 0; row < 4; ++row) {
     for (uint8_t col = 0; col < 4; ++col) {
