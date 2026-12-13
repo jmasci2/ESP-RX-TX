@@ -1,3 +1,4 @@
+build/
 build/.bin_timestamp
 build/.bin_timestamp
 build/.ninja_deps
